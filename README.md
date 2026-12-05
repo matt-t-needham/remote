@@ -156,7 +156,7 @@ first byte. Set to 1 (PCR 1.0 s / PTS 2.04 s) on 2026-11-14, then 2 the same
 evening (PCR 2.0 s / PTS 4.04 s) because 1 was too short in use (Matt). It
 applies per stream, so reopen a channel to pick up a change. The 09-19
 symptom it guards against: stalls at track boundaries, worst seen 1.35 s. History in
-`bix-infra/todos/rageagain_channel.md`.
+`bix-infra/plans/rageagain_channel/2026-12-04-stream-and-channel-findings.md`.
 
 Changing it: don't use dizquetv's web UI or `PUT /api/ffmpeg-settings`, which
 refuse every ffmpeg settings change on this install; edit the file instead.
