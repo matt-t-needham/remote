@@ -68,8 +68,9 @@ def _plan(scene: str, modem: Modem, shield: Shield) -> list[tuple[str, Callable[
         ]
     if scene == "off":
         return [
-            # Stop the player first so dizquetv's stream closes, not just pauses.
+            # Stop the players first so dizquetv's stream closes, not just pauses.
             ("player stop", shield.stop_player),
+            ("plex stop", shield.stop_plex),
             ("shield sleep", shield.sleep),
             ("amp off", _amp(modem, "off")),
         ]
@@ -94,7 +95,7 @@ def tv(state: str, shield: Shield) -> list[Step]:
     if state == "on":
         plan = [("shield wake", shield.wake)]
     elif state == "off":
-        plan = [("player stop", shield.stop_player), ("shield sleep", shield.sleep)]
+        plan = [("player stop", shield.stop_player), ("plex stop", shield.stop_plex), ("shield sleep", shield.sleep)]
     else:
         raise KeyError(state)
     return _run(f"tv {state}", plan)
