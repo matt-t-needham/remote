@@ -32,6 +32,7 @@ ADB_ERRORS = (
     AdbConnectionError, AdbTimeoutError, DeviceAuthError,
     InvalidResponseError, TcpTimeoutException, OSError,
 )
+PLEX = "com.plexapp.android"
 SETTLE_TIMEOUT = 5.0  # seconds for the Shield to report the new power state
 
 # The Shield's built-in video player plays dizquetv's MPEG-TS with sound from
@@ -394,6 +395,12 @@ class Shield:
     def stop_player(self) -> None:
         """Close the player (and VLC, used before), so the stream ends."""
         self._run(lambda dev: dev.shell(f"am force-stop {PLAYER.split('/')[0]}; am force-stop org.videolan.vlc"))
+
+    def stop_plex(self) -> None:
+        """Close Plex. Paused Live TV keeps its session alive (the app reports
+        "paused" every few seconds), so Plex and dizquetv go on encoding the
+        channel until the app goes (2026-12-04: ~4.5 cores for 81 min)."""
+        self._run(lambda dev: dev.shell(f"am force-stop {PLEX}"))
 
     def is_awake(self) -> bool:
         return self._run(self._wakefulness) == "Awake"

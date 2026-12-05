@@ -57,6 +57,9 @@ class FakeShield:
     def stop_player(self) -> None:
         self._do("stop_player")
 
+    def stop_plex(self) -> None:
+        self._do("stop_plex")
+
     def now(self):
         self._do("now")
         return getattr(self, "state", shield_mod.Now(awake=False))
@@ -309,8 +312,8 @@ def test_game_scene(client, modem, shield):
 def test_off_scene_sleeps_shield_before_amp_off(client, modem, shield):
     r = client.post("/api/scene/off")
     assert r.status_code == 200
-    assert [s["name"] for s in r.json()["steps"]] == ["player stop", "shield sleep", "amp off"]
-    assert shield.calls == ["stop_player", "sleep"]
+    assert [s["name"] for s in r.json()["steps"]] == ["player stop", "plex stop", "shield sleep", "amp off"]
+    assert shield.calls == ["stop_player", "stop_plex", "sleep"]
     assert modem.sent == [OFF]
 
 
@@ -510,10 +513,10 @@ def test_tv_on_wakes_shield_only(client, modem, shield):
     assert modem.sent == []
 
 
-def test_tv_off_stops_player_then_sleeps(client, modem, shield):
+def test_tv_off_stops_players_then_sleeps(client, modem, shield):
     r = client.post("/api/tv/off")
     assert r.status_code == 200
-    assert shield.calls == ["stop_player", "sleep"]
+    assert shield.calls == ["stop_player", "stop_plex", "sleep"]
     assert modem.sent == []
 
 
@@ -527,7 +530,7 @@ def test_tv_failure_is_502_with_steps(modem, monkeypatch):
     c = TestClient(web.create_app(modem, FakeShield(fail=True), FakeSteam(), FakeDizque()))
     r = c.post("/api/tv/off")
     assert r.status_code == 502
-    assert [s["ok"] for s in r.json()["steps"]] == [False, False]
+    assert [s["ok"] for s in r.json()["steps"]] == [False, False, False]
 
 
 def test_text_typed(client, shield, caplog):
