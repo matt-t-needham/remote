@@ -41,8 +41,8 @@ class FakeShield:
     def wake(self) -> None:
         self._do("wake")
 
-    def sleep(self) -> None:
-        self._do("sleep")
+    def sleep_tv_off(self) -> None:
+        self._do("sleep_tv_off")
 
     def key(self, name: str) -> None:
         self._do("key " + name)
@@ -309,8 +309,8 @@ def test_game_scene(client, modem, shield):
 def test_off_scene_sleeps_shield_before_amp_off(client, modem, shield):
     r = client.post("/api/scene/off")
     assert r.status_code == 200
-    assert [s["name"] for s in r.json()["steps"]] == ["player stop", "shield sleep", "amp off"]
-    assert shield.calls == ["stop_player", "sleep"]
+    assert [s["name"] for s in r.json()["steps"]] == ["player stop", "shield sleep + tv standby", "amp off"]
+    assert shield.calls == ["stop_player", "sleep_tv_off"]
     assert modem.sent == [OFF]
 
 
@@ -513,7 +513,7 @@ def test_tv_on_wakes_shield_only(client, modem, shield):
 def test_tv_off_stops_player_then_sleeps(client, modem, shield):
     r = client.post("/api/tv/off")
     assert r.status_code == 200
-    assert shield.calls == ["stop_player", "sleep"]
+    assert shield.calls == ["stop_player", "sleep_tv_off"]
     assert modem.sent == []
 
 

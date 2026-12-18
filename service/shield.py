@@ -34,6 +34,16 @@ ADB_ERRORS = (
 )
 SETTLE_TIMEOUT = 5.0  # seconds for the Shield to report the new power state
 
+# Off turns the TV off through the Shield's CEC "turn TV off" setting, which
+# stays off otherwise: with it on, the Shield's 20-min idle sleep would put the
+# TV (and a PC game on it) to standby. With it off, sleeping the Shield sends
+# no <Standby> at all (logcat: mAutoTvOff=false). See README, Scenes.
+AUTO_TV_OFF = "hdmi_control_auto_device_off_enabled"
+WAKE_SETTLE = 3.0      # after waking an asleep Shield, before sleeping it again
+SETTING_SETTLE = 0.5   # for HdmiControlService's settings observer to see the change
+STANDBY_TIMEOUT = 5.0  # for "Sending <Standby>" in logcat; seen ~0.5 s after the sleep
+STANDBY_LINE = "Sending <Standby>"
+
 # The Shield's built-in video player plays dizquetv's MPEG-TS with sound from
 # the start; VLC dropped the audio until the next file in the stream ("PCR
 # called too late", "discarded audio buffer"; 2026-10-30).
@@ -406,6 +416,56 @@ class Shield:
         # moves on to Asleep within the settle time but sometimes stays
         # (2026-10-31, 2026-11-11). Either way it's off.
         self._set_power("KEYCODE_SLEEP", "Asleep", "Dozing")
+
+    def sleep_tv_off(self) -> None:
+        """Sleep the Shield and have it send the TV CEC <Standby>.
+
+        The Shield only sends it with its "turn TV off" setting on, so that is
+        switched on just for this sleep and always switched back off (with it
+        left on, the Shield's idle sleep would end a PC game). The Shield must
+        be awake for the sleep to send anything, so an asleep one is woken
+        first (a brief flash of its picture). Raises ShieldError if logcat
+        shows no <Standby> sent, or if the setting couldn't be restored."""
+        if not self.is_awake():
+            self.wake()
+            time.sleep(WAKE_SETTLE)
+        try:
+            self._put_auto_tv_off(1)
+            time.sleep(SETTING_SETTLE)
+            # The Shield's own clock, so only lines from this sleep count.
+            since = self._run(lambda dev: str(dev.shell("date +'%m-%d %H:%M:%S.000'")).strip())
+            self.sleep()
+            if not self._standby_sent(since):
+                raise ShieldError("Shield slept but sent no CEC standby to the TV")
+        finally:
+            try:
+                self._put_auto_tv_off(0)
+            except ShieldError as e:
+                log.error("Shield TV auto-off left on, idle sleep will turn the TV off mid-game: %s", e)
+                raise ShieldError(f"couldn't switch the Shield's TV auto-off back off: {e}") from e
+
+    def _put_auto_tv_off(self, value: int) -> None:
+        """Set the Shield's CEC "turn TV off" setting and read it back."""
+        def act(dev: AdbDeviceTcp) -> str:
+            dev.shell(f"settings put global {AUTO_TV_OFF} {value}")
+            return str(dev.shell(f"settings get global {AUTO_TV_OFF}")).strip()
+        got = self._run(act)
+        if got != str(value):
+            raise ShieldError(f"set {AUTO_TV_OFF} to {value} but it reads {got[-100:]!r}")
+
+    def _standby_sent(self, since: str) -> bool:
+        """Whether logcat has a "Sending <Standby>" line from `since` (the
+        Shield's clock, MM-DD hh:mm:ss.mmm) on, within STANDBY_TIMEOUT."""
+        cmd = f"logcat -d -v time -T {shlex.quote(since)} | grep -m1 {shlex.quote(STANDBY_LINE)}"
+
+        def act(dev: AdbDeviceTcp) -> bool:
+            deadline = time.monotonic() + STANDBY_TIMEOUT
+            while STANDBY_LINE not in str(dev.shell(cmd)):
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(0.5)
+            return True
+        return self._run(act)
 
     def pair(self, wait_s: float = 60.0) -> str:
         """First connection: the Shield shows "Allow USB debugging?" on the TV

@@ -3,8 +3,11 @@ one failed (the amp is still worth switching if the Shield didn't answer), and
 the result lists each step so a partial failure can't look like success.
 
 The TV is never controlled directly. It comes on when the Shield wakes (CEC
-one-touch play), which is the only thing that can turn it on, and it has gone
-to standby when the Shield sleeps (4 of 5 tries on 2026-10-30).
+one-touch play), which is the only thing that can turn it on. It goes off
+when the Shield sends it CEC <Standby> on sleep, which the Shield only does
+with its "turn TV off" setting on; that stays off (the Shield's idle sleep
+would end a PC game), so Off and TV off use Shield.sleep_tv_off, which turns
+it on just for that sleep and checks the <Standby> went out (2026-12-18).
 
 The amp's power and input must be settled *before* the Shield wakes the TV. If
 the amp powers up or changes input while the TV is still starting (~9 s), the
@@ -70,7 +73,7 @@ def _plan(scene: str, modem: Modem, shield: Shield) -> list[tuple[str, Callable[
         return [
             # Stop the player first so dizquetv's stream closes, not just pauses.
             ("player stop", shield.stop_player),
-            ("shield sleep", shield.sleep),
+            ("shield sleep + tv standby", shield.sleep_tv_off),
             ("amp off", _amp(modem, "off")),
         ]
     raise KeyError(scene)
@@ -88,13 +91,13 @@ TV_STATES = ("on", "off")
 
 def tv(state: str, shield: Shield) -> list[Step]:
     """The TV on its own, through the Shield (the only way to reach it): waking
-    the Shield turns it on over CEC, and it follows the Shield to standby. The
+    the Shield turns it on over CEC, and sleep_tv_off sends it CEC standby. The
     amp is left as it is; changing the amp while the TV starts can make the TV
     cycle, which the TV scene's ordering avoids."""
     if state == "on":
         plan = [("shield wake", shield.wake)]
     elif state == "off":
-        plan = [("player stop", shield.stop_player), ("shield sleep", shield.sleep)]
+        plan = [("player stop", shield.stop_player), ("shield sleep + tv standby", shield.sleep_tv_off)]
     else:
         raise KeyError(state)
     return _run(f"tv {state}", plan)

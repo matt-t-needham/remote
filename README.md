@@ -71,7 +71,7 @@ one fails; any failure makes the request a 502 that lists each step.
 |---|---|---|
 | TV | amp On, BD/DVD, player force-stop (built-in player, and VLC in case it is open; TV after a channel lands on the home screen), Shield wake, no waits | comes on via the Shield's CEC one-touch play |
 | GAME | amp On, GAME, Shield wake (stays awake), no waits: TV on ~3 s after the request | comes on via the Shield's CEC one-touch play; the TV asks the amp for the Shield's input, the amp (CEC off) ignores it and the desktop shows |
-| Off | player force-stop (built-in player and VLC), Shield sleep, amp Off | usually follows the Shield to standby (4 of 5 tries on 2026-10-30); not guaranteed |
+| Off | player force-stop (built-in player and VLC), Shield sleep + TV standby, amp Off | the Shield sends CEC <Standby>: an asleep Shield is woken first (a brief flash of its picture), its "turn TV off" setting goes on just for the sleep, and the step fails unless logcat shows `Sending <Standby>`. TV off (`tv off`) does the same without the amp |
 | Channels | list of dizquetv's channels (names and thumbnails from its M3U, thumbnails proxied from its `/images/` only); holding one runs amp On, BD/DVD, Shield wake, then the Shield's built-in player opens `<DIZQUETV_URL>/video?channel=N` (`am start -n com.android.gallery3d/.app.MovieActivity -a VIEW -d … -t video/mp2t`) | as TV. Not VLC: it played the picture but discarded the audio until the next file in the stream ("PCR called too late", "discarded audio buffer"); the built-in player has sound at once (Matt, 2026-10-30). dizquetv's `/m3u8` is a fake playlist (100+ zero-length copies of one stream) and VLC never opens a player for it |
 | Play | Steam launch (host deploy-api, launch-only token), then amp On, GAME, Shield wake | as GAME. deploy-api holds the launch until the PC sees the display: it wakes the runtime-suspended GPU (`xrandr --query`) at once and re-probes every 2 s, since a sleeping card never notices the amp/TV coming up. Tested from all off: launched 11 s after the press. Quit game (same slot while a game runs) closes the game's windows; Steam stays up |
 
@@ -106,6 +106,17 @@ off, so the desktop shows within seconds of the TV coming on).
   IR Unit currently covers the amp's window, so the Shield remote can't reach
   the amp anyway. Switch the amp to discrete if that changes.
 - The amp does not send CEC standby when switched off by IR: the TV stays on.
+- Off (2026-12-18): with "turn TV off" off (global setting
+  `hdmi_control_auto_device_off_enabled` 0), sleeping the Shield sends no CEC
+  <Standby> (logcat: `onStandby returning (initiatedByCec=false,
+  mAutoTvOff=false, ...)`); when the TV did go off before, the Samsung did it
+  on its own. So Off and TV off set it to 1, sleep the Shield, look for
+  `D/HdmiCecLocalDevicePlayback: Sending <Standby>` (~0.5 s after the sleep),
+  and always set it back to 0; a failed restore is an error, since 1 lets the
+  idle sleep end a PC game. The Shield's 20-min idle sleep still doesn't turn
+  the TV off (separate follow-up). Tested 5/5 from TV and from GAME (PC on
+  screen), including with the Shield already asleep (woken first); the old Off
+  (sleep only) left the TV on 1 of 1.
 
 ## Amp state via HDMI (task 7)
 
