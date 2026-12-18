@@ -508,3 +508,57 @@ def test_broadcast_quotes_and_returns_result(key, monkeypatch):
     dev = use(monkeypatch, ReplyDevice(AM_HEAD + "Broadcast completed: result=0"))
     assert Shield("192.168.0.36", key).broadcast("a.b..c.REPEAT", "org.schabi.newpipe") == 0
     assert dev.commands == ["am broadcast -a a.b..c.REPEAT -p org.schabi.newpipe"]
+
+
+class TvOffDevice(FakeDevice):
+    """Also keeps the CEC "turn TV off" setting and answers logcat with a
+    <Standby> line only once a sleep was sent (and only if `standby`)."""
+
+    def __init__(self, states, standby=True):
+        super().__init__(states)
+        self.standby = standby
+        self.auto_off = "0"
+
+    def shell(self, cmd):
+        out = super().shell(cmd)
+        if cmd.startswith(f"settings put global {shield.AUTO_TV_OFF} "):
+            self.auto_off = cmd.rsplit(" ", 1)[1]
+        elif cmd.startswith("settings get"):
+            return self.auto_off + "\n"
+        elif cmd.startswith("date"):
+            return "12-18 20:00:00.000\n"
+        elif cmd.startswith("logcat"):
+            assert "-T '12-18 20:00:00.000'" in cmd
+            if self.standby and "input keyevent KEYCODE_SLEEP" in self.commands:
+                return "12-18 20:00:00.512 D/HdmiCecLocalDevicePlayback( 1234): Sending <Standby>\n"
+        return out
+
+
+def test_sleep_tv_off_wakes_an_asleep_shield_first_and_restores_the_setting(key, monkeypatch):
+    monkeypatch.setattr(shield, "WAKE_SETTLE", 0)
+    monkeypatch.setattr(shield, "SETTING_SETTLE", 0)
+    # is_awake, wake's check, after WAKEUP, sleep's check, after SLEEP.
+    dev = use(monkeypatch, TvOffDevice(["Asleep", "Asleep", "Awake", "Awake", "Asleep"]))
+    Shield("192.168.0.36:5555", key).sleep_tv_off()
+    order = [dev.commands.index(c) for c in (
+        "input keyevent KEYCODE_WAKEUP",
+        f"settings put global {shield.AUTO_TV_OFF} 1",
+        "input keyevent KEYCODE_SLEEP",
+        f"settings put global {shield.AUTO_TV_OFF} 0",
+    )]
+    assert order == sorted(order)
+    assert dev.auto_off == "0"
+
+
+@pytest.mark.parametrize("states, standby, match", [
+    (["Awake"], True, "reports Awake, not Asleep"),              # the sleep fails
+    (["Awake", "Awake", "Asleep"], False, "sent no CEC standby"),  # slept, nothing sent
+])
+def test_sleep_tv_off_failure_raises_and_still_restores_the_setting(key, monkeypatch, states, standby, match):
+    monkeypatch.setattr(shield, "STANDBY_TIMEOUT", 0)
+    monkeypatch.setattr(shield, "SETTING_SETTLE", 0)
+    dev = use(monkeypatch, TvOffDevice(states, standby=standby))
+    with pytest.raises(ShieldError, match=match):
+        Shield("192.168.0.36:5555", key).sleep_tv_off()
+    assert f"settings put global {shield.AUTO_TV_OFF} 1" in dev.commands
+    assert dev.auto_off == "0"
