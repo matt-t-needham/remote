@@ -24,3 +24,8 @@ ACCESS_DEV_BYPASS = os.environ.get("ACCESS_DEV_BYPASS", "") == "1"
 # The page's own origin. Browser POSTs from anywhere else are refused (CSRF:
 # sibling *.bix.computer sites are same-site and carry the Access cookie).
 PUBLIC_ORIGIN = os.environ.get("PUBLIC_ORIGIN", "https://remote.bix.computer")
+
+# Host-only agent routes (agent.py): one token file per route, mounted :ro.
+# Missing or empty refuses that route.
+AGENT_READ_TOKEN = os.environ.get("AGENT_READ_TOKEN", "/keys-agent/read-token")
+AGENT_ACT_TOKEN = os.environ.get("AGENT_ACT_TOKEN", "/keys-agent/act-token")

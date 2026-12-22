@@ -849,3 +849,123 @@ def test_watch_player_cross_site_refused(client, shield):
     r = client.post("/api/watch-player/speed?value=2", headers={"sec-fetch-site": "cross-site"})
     assert r.status_code == 403
     assert shield.calls == []
+
+
+# --- Host-only agent routes (agent.py) ---------------------------------------
+
+READ, ACT = "read-token-abc", "act-token-xyz"
+
+
+@pytest.fixture
+def agent_client(modem, shield, tmp_path, monkeypatch):
+    """No Access patch: the agent routes must stand on their tokens alone, and
+    the JWT routes must refuse (ACCESS_AUD is unset in tests)."""
+    (tmp_path / "read").write_text(READ + "\n")
+    (tmp_path / "act").write_text(ACT + "\n")
+    monkeypatch.setattr(config, "AGENT_READ_TOKEN", str(tmp_path / "read"))
+    monkeypatch.setattr(config, "AGENT_ACT_TOKEN", str(tmp_path / "act"))
+    monkeypatch.setattr(config, "ACCESS_AUD", "")
+    monkeypatch.setattr(config, "ACCESS_DEV_BYPASS", False)
+    return TestClient(web.create_app(modem, shield, FakeSteam(), FakeDizque()))
+
+
+def test_agent_state_is_read_only(agent_client, shield, modem):
+    shield.state = shield_mod.Now(awake=True, app="com.plexapp.android",
+                                  media=shield_mod.Media("Episode 1", "Show", ["play-pause"]))
+    r = agent_client.get("/api/agent/state", headers={"X-Agent-Token": READ})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["v"] == 1 and body["amp"] == "unknown" and body["last_scene"] is None
+    assert body["shield"] == {"awake": True, "app": "com.plexapp.android", "title": "Episode 1", "subtitle": "Show"}
+    # Only the dumpsys query: no wake, keyevent, CEC (sleep_tv_off) or IR.
+    assert shield.calls == ["now"]
+    assert modem.sent == []
+
+
+def test_agent_state_unreachable_shield_is_unknown_not_asleep(agent_client, modem):
+    c = TestClient(web.create_app(modem, FakeShield(fail=True), FakeSteam(), FakeDizque()))
+    r = c.get("/api/agent/state", headers={"X-Agent-Token": READ})
+    assert r.status_code == 200
+    assert r.json()["shield"] == {"awake": None, "app": None, "title": None, "subtitle": None}
+
+
+def test_agent_scene_runs_the_web_scene_and_records_it(agent_client, shield, modem):
+    r = agent_client.post("/api/agent/scene/game", headers={"X-Agent-Token": ACT})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert modem.sent == [(commands.COMMANDS["on"].address, commands.COMMANDS["on"].command),
+                          (commands.COMMANDS["game"].address, commands.COMMANDS["game"].command)]
+    assert shield.calls == ["wake"]
+    last = agent_client.get("/api/agent/state", headers={"X-Agent-Token": READ}).json()["last_scene"]
+    assert last["name"] == "game" and last["ok"] is True and last["at"]
+
+
+def test_web_scene_updates_agent_last_scene(agent_client, monkeypatch):
+    monkeypatch.setattr(auth, "access_verified", lambda request: True)
+    assert agent_client.post("/api/scene/off").status_code == 200
+    last = agent_client.get("/api/agent/state", headers={"X-Agent-Token": READ}).json()["last_scene"]
+    assert last["name"] == "off"
+
+
+def test_agent_scene_failure_is_an_error(agent_client, modem):
+    c = TestClient(web.create_app(modem, FakeShield(fail=True), FakeSteam(), FakeDizque()))
+    r = c.post("/api/agent/scene/tv", headers={"X-Agent-Token": ACT})
+    assert r.status_code == 502 and r.json()["ok"] is False
+    last = c.get("/api/agent/state", headers={"X-Agent-Token": READ}).json()["last_scene"]
+    assert last["ok"] is False
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Agent-Token": "nope"}, {"X-Agent-Token": READ + "x"}])
+def test_agent_routes_refuse_missing_or_wrong_token(agent_client, shield, modem, headers):
+    assert agent_client.get("/api/agent/state", headers=headers).status_code == 403
+    assert agent_client.post("/api/agent/scene/tv", headers=headers).status_code == 403
+    assert shield.calls == [] and modem.sent == []
+
+
+def test_agent_tokens_only_open_their_own_route(agent_client, shield, modem):
+    assert agent_client.post("/api/agent/scene/tv", headers={"X-Agent-Token": READ}).status_code == 403
+    assert agent_client.get("/api/agent/state", headers={"X-Agent-Token": ACT}).status_code == 403
+    # Neither opens a JWT route.
+    for token in (READ, ACT):
+        h = {"X-Agent-Token": token}
+        assert agent_client.post("/api/scene/tv", headers=h).status_code == 403
+        assert agent_client.get("/api/now", headers=h).status_code == 403
+        assert agent_client.post("/api/on", headers=h).status_code == 403
+    assert shield.calls == [] and modem.sent == []
+
+
+@pytest.mark.parametrize("name", ["off", "play", "OFF", "tv-off"])
+def test_agent_cannot_fire_other_scenes(agent_client, shield, modem, name):
+    r = agent_client.post(f"/api/agent/scene/{name}", headers={"X-Agent-Token": ACT})
+    assert r.status_code == 404
+    assert shield.calls == [] and modem.sent == []
+
+
+@pytest.mark.parametrize("cf", [{"Cf-Connecting-IP": "203.0.113.5"}, {"Cf-Access-Jwt-Assertion": "x.y.z"}])
+def test_agent_routes_refuse_cloudflare_requests(agent_client, shield, modem, cf):
+    assert agent_client.get("/api/agent/state", headers={"X-Agent-Token": READ, **cf}).status_code == 403
+    assert agent_client.post("/api/agent/scene/tv", headers={"X-Agent-Token": ACT, **cf}).status_code == 403
+    assert shield.calls == [] and modem.sent == []
+
+
+@pytest.mark.parametrize("content", [None, "", "  \n"])
+def test_agent_missing_or_empty_token_file_fails_closed(agent_client, shield, modem, tmp_path, content):
+    f = tmp_path / "act"
+    if content is None:
+        f.unlink()
+    else:
+        f.write_text(content)
+    # An empty header must not match an empty file.
+    for h in ({}, {"X-Agent-Token": ""}, {"X-Agent-Token": ACT}):
+        assert agent_client.post("/api/agent/scene/tv", headers=h).status_code == 403
+    assert modem.sent == [] and shield.calls == []
+
+
+def test_agent_logs_never_hold_tokens_or_titles(agent_client, shield, caplog):
+    caplog.set_level("INFO")
+    shield.state = shield_mod.Now(awake=True, app="x", media=shield_mod.Media("Secret Title", None, []))
+    agent_client.get("/api/agent/state", headers={"X-Agent-Token": READ})
+    agent_client.get("/api/agent/state", headers={"X-Agent-Token": "guess-123"})
+    agent_client.post("/api/agent/scene/tv", headers={"X-Agent-Token": ACT})
+    for secret in (READ, ACT, "guess-123", "Secret Title"):
+        assert secret not in caplog.text
+    assert "agent state ok" in caplog.text and "agent state refused: wrong token" in caplog.text

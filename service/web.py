@@ -3,6 +3,7 @@ import logging
 import shlex
 import threading
 import time
+from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
+import agent
 import apps
 import auth
 import config
@@ -51,12 +53,19 @@ def next_channel(numbers: list[int], current: int | None, direction: str) -> int
     return numbers[i % len(numbers)]
 
 
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 def create_app(modem: Modem, shield: Shield, steam: Steam, dizque: Dizque) -> FastAPI:
     app = FastAPI(title="remote", docs_url=None, redoc_url=None, openapi_url=None)
     # The channel playing and the one before it, for channel up/down/last.
     # Set by /api/watch and /api/channel when the stream started; lost on restart.
     tuned: dict[str, int | None] = {"current": None, "previous": None}
     tuning = threading.Lock()
+    # The last scene run (web or agent), for /api/agent/state; lost on restart.
+    last_scene: dict[str, dict | None] = {"scene": None}
+    last_scene_lock = threading.Lock()
 
     def _tuned_to(number: int, steps: list[scenes.Step]) -> None:
         if steps and steps[-1].ok and tuned["current"] != number:
@@ -80,11 +89,60 @@ def create_app(modem: Modem, shield: Shield, steam: Steam, dizque: Dizque) -> Fa
     def list_commands():
         return {name: {"label": c.label, "steppable": c.steppable} for name, c in COMMANDS.items()}
 
+    def _run_scene(scene: str) -> list[scenes.Step]:
+        """The one code path for a scene, from the page or an agent."""
+        steps = scenes.run(scene, modem, shield)
+        with last_scene_lock:
+            last_scene["scene"] = {"name": scene, "at": _now_iso(), "ok": all(s.ok for s in steps)}
+        return steps
+
     @app.post("/api/scene/{scene}", dependencies=[Depends(auth.require_control)])
     def scene(scene: str):
         if scene not in scenes.SCENES:
             raise HTTPException(status_code=404, detail="no such scene")
-        return _scene_reply(f"scene {scene}", scenes.run(scene, modem, shield), {"scene": scene})
+        return _scene_reply(f"scene {scene}", _run_scene(scene), {"scene": scene})
+
+    # Host-only agent routes: token auth (agent.py), never an Access JWT.
+    @app.get("/api/agent/state", dependencies=[Depends(agent.require_read)])
+    def agent_state():
+        """Read-only: the Shield query /api/now uses (dumpsys reads only, no
+        wake, keyevent, CEC or IR). An unreachable Shield is awake null."""
+        try:
+            state = shield.now()
+        except ShieldError as e:
+            log.warning("agent state: Shield unreachable: %s", e)
+            state = None
+        media = state.media if state else None
+        with last_scene_lock:
+            last = last_scene["scene"]
+        log.info("agent state ok")
+        return {
+            "v": 1,
+            "generated_at": _now_iso(),
+            "shield": {
+                "awake": state.awake if state else None,
+                "app": state.app if state else None,
+                "title": media.title if media else None,
+                "subtitle": media.subtitle if media else None,
+            },
+            "last_scene": dict(last) if last else None,
+            # IR has no feedback: the amp's state can't be read.
+            "amp": "unknown",
+        }
+
+    @app.post("/api/agent/scene/{scene}", dependencies=[Depends(agent.require_act)])
+    def agent_scene(scene: str):
+        if scene not in agent.AGENT_SCENES:
+            log.warning("agent scene %r refused: not an agent scene", scene[:20])
+            raise HTTPException(status_code=404, detail="no such agent scene")
+        steps = _run_scene(scene)
+        if not all(s.ok for s in steps):
+            failed = ", ".join(s.name for s in steps if not s.ok)
+            log.error("agent scene %s FAILED: %s", scene, failed)
+            return JSONResponse(status_code=502, content={"ok": False, "detail": f"{failed} failed",
+                                                          "steps": [s.__dict__ for s in steps]})
+        log.info("agent scene %s done", scene)
+        return {"ok": True}
 
     def _scene_reply(label: str, steps: list[scenes.Step], body: dict):
         body = {**body, "steps": [s.__dict__ for s in steps]}
