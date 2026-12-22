@@ -38,6 +38,13 @@ history are in `README.md`; this file is how to work on it.
 - Steam launch-only token: `~/.config/bix/remote-launch-token` (mounted :ro).
   deploy-api refuses it on every route but launch (see `bix-infra/SECURITY.md`):
   never give this container the dashboard's deploy token.
+- Agent tokens (host-only `/api/agent/...`, `service/agent.py`):
+  `~/.config/bix/remote-agent-read-token` opens only `GET /api/agent/state`
+  (read-only Shield query, no wake/IR); `~/.config/bix/remote-agent-act-token`
+  opens only `POST /api/agent/scene/tv|game` (never `off`). Both 600, mounted
+  :ro, read per request (rotate by rewriting the file); missing or empty file
+  refuses the route. Requests with Cloudflare headers are refused, so these
+  work only from the host on 127.0.0.1:3016. Neither token opens a JWT route.
 - Own `remote` network (172.30.16.0/24); serial passthrough via `devices:` +
   `group_add` dialout in compose.
 
@@ -54,7 +61,7 @@ history are in `README.md`; this file is how to work on it.
   until HDMI connects.
 - HDMI connector status on the HX100G is only an "amp went off" signal, not "amp
   is on" (README, task 7).
-- Every request needs a valid Access JWT (`ACCESS_AUD` in compose), so
+- Every request except `/healthz` and `/api/agent/...` needs a valid Access JWT (`ACCESS_AUD` in compose), so
   `curl 127.0.0.1:3016/api/...` gets 403, including from inside the container.
   Test IR through remote.bix.computer in a logged-in browser. The Shield alone
   can be driven with `docker exec apps-remote-1 python` + `shield.Shield` (ADB
