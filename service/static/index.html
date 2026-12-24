@@ -10,28 +10,26 @@
   :root { --hold-ms: 750ms; --btn-h: 3.4rem; }
   body {
     margin: 0;
-    height: 100dvh;
-    overflow: hidden;
     background: var(--bix-bg, #1e1e2e);
     color: var(--bix-text, #cdd6f4);
     font-family: var(--bix-sans, "Helvetica Neue", Helvetica, Arial, sans-serif);
   }
-  /* Main page: title, then what's on the TV (app and title only; its
-     controls are on the Remote Control screen), then the base controls
+  /* Main page: crumb and title, then what's on the TV (app and title only;
+     its controls are on the Remote Control screen), then the base controls
      pinned to the bottom third, always in the same place. */
-  main {
-    height: 100dvh;
-    box-sizing: border-box;
+  .bix-page { display: flex; flex-direction: column; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .bix-head, .bix-h1 { flex: none; }
+  .bix-h1 { margin: 4px 0 12px; }
+  main.bix-main {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    max-width: 28rem;
-    margin: 0 auto;
-    padding: calc(1rem + env(safe-area-inset-top)) 1rem 0;
+    width: 100%;
   }
-  h1 { flex: none; font-size: 1.9rem; margin: 0.6rem 0 0.75rem; }
   section { margin-bottom: 0.9rem; }
-  .base { flex: none; padding-bottom: calc(0.25rem + env(safe-area-inset-bottom)); }
-  .base section:last-child { margin-bottom: 0.75rem; }
+  .base { flex: none; }
+  .base section:last-child { margin-bottom: 0; }
   main > #status { flex: none; margin: auto 0 0.5rem; }
 
   /* On the TV: the front app and what it's playing. */
@@ -52,8 +50,8 @@
     overflow: hidden;
     font: 400 1.05rem var(--bix-sans, "Helvetica Neue", Helvetica, Arial, sans-serif);
     min-height: var(--btn-h);
-    border-radius: 10px;
-    border: 1px solid var(--bix-border, #45475a);
+    border-radius: var(--bix-radius, 8px);
+    border: 1px solid var(--bix-border-strong, #45475a);
     background: var(--bix-surface, #313244);
     color: var(--bix-text, #cdd6f4);
     cursor: pointer;
@@ -69,12 +67,11 @@
     border-color: transparent;
     font-weight: 500;
   }
-  /* Off: filled like TV and Play, in a muted pastel red (Catppuccin red
-     softened into the background), dark text. */
+  /* Off: the kit's destructive style, red outline and text. */
   button.danger {
-    background: color-mix(in srgb, var(--bix-danger, #f38ba8) 78%, var(--bix-bg, #1e1e2e));
-    color: var(--bix-on-accent, #1e1e2e);
-    border-color: transparent;
+    background: transparent;
+    color: var(--bix-danger, #f38ba8);
+    border-color: currentColor;
     font-weight: 500;
   }
   /* Hold progress: a thin bar across the top that fills over --hold-ms. */
@@ -88,7 +85,7 @@
     transform-origin: left;
   }
   button.primary::before { background: var(--bix-on-accent, #1e1e2e); }
-  button.danger::before { background: var(--bix-on-accent, #1e1e2e); }
+  button.danger::before { background: var(--bix-danger, #f38ba8); }
   button.holding::before { transform: scaleX(1); transition: transform var(--hold-ms) linear; }
   /* No-delay buttons (volume): no bar; tint while pressed, flash per send. */
   button[data-hold="0"]::before { display: none; }
@@ -121,31 +118,20 @@
     background: var(--bix-bg, #1e1e2e);
   }
   .screen[hidden] { display: none; }
-  .screen .bar { flex: none; display: flex; align-items: center; padding: 0.75rem 1rem 0.5rem; }
-  .screen .close {
-    min-height: 2.5rem;
-    min-width: 2.75rem;
-    padding: 0 0.75rem;
-    font: 1.1rem var(--bix-mono, ui-monospace, Menlo, monospace);
+  /* Each full-screen page opens with the kit's sheet head: Back, then any
+     link or button for that page on the right. */
+  .screen .bix-sheet-head {
+    flex: none;
+    justify-content: space-between;
+    padding: max(6px, env(safe-area-inset-top)) max(var(--bix-gutter, 16px), env(safe-area-inset-right)) 8px max(var(--bix-gutter, 16px), env(safe-area-inset-left));
   }
-  .screen .close::before { display: none; }
-  .screen .bar { justify-content: space-between; }
-  /* Looks like the "<" button next to it. */
-  .steam-link, .bar-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.5rem;
-    padding: 0 0.75rem;
-    box-sizing: border-box;
-    border-radius: 10px;
-    border: 1px solid var(--bix-border, #45475a);
-    background: var(--bix-surface, #313244);
-    color: var(--bix-text, #cdd6f4);
-    font: 400 1rem var(--bix-sans, "Helvetica Neue", Helvetica, Arial, sans-serif);
-    text-decoration: none;
+  /* The kit's Back and ghost buttons, minus this page's own button look. */
+  .screen .bix-back { min-height: var(--bix-tap, 44px); border-radius: 0; }
+  .screen .bix-back::before {
+    position: static; width: auto; height: auto; background: none; transform: none;
   }
-  .bar-link::before { display: none; }
-  .steam-link:focus-visible { outline: 2px solid var(--bix-accent, #fab387); outline-offset: 2px; }
+  .bix-sheet-head .bix-button { min-height: var(--bix-tap, 44px); font-size: 1rem; }
+  .bix-sheet-head .bix-button::before { display: none; }
   .tiles {
     flex: 1;
     min-height: 0;
@@ -156,7 +142,7 @@
     /* Three rows fill the space under the bar. */
     grid-auto-rows: calc((100% - 2 * 0.6rem) / 3);
     gap: 0.6rem;
-    padding: 0 1rem 1rem;
+    padding: 0 max(var(--bix-gutter, 16px), env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(var(--bix-gutter, 16px), env(safe-area-inset-left));
     box-sizing: border-box;
   }
   /* Game tile: Steam's art fills the top, the title runs across the bottom
@@ -199,8 +185,7 @@
     display: flex;
     flex-direction: column;
     width: 100%;
-    max-width: 34rem;
-    margin: 0 auto;
+    max-width: calc(34rem + 2 * var(--bix-gutter, 16px));
     box-sizing: border-box;
   }
   .ctx-remote {
@@ -210,7 +195,7 @@
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
     scrollbar-color: var(--bix-surface-2, #45475a) transparent;
-    padding: 0 1rem 0.75rem;
+    padding: 0 var(--bix-gutter, 16px) 0.75rem;
   }
   .ctx-remote .app { font-size: 1.1rem; margin-bottom: 0.25rem; }
   /* Every app button (media keys, extras, Watch's settings) is one size, the
@@ -231,7 +216,7 @@
     grid-template-columns: repeat(6, 1fr);
     grid-template-rows: repeat(3, 1fr) 0.7fr;
     gap: 0.6rem;
-    padding: 0 1rem 1rem;
+    padding: 0 var(--bix-gutter, 16px) 1rem;
     box-sizing: border-box;
   }
   .dpad button { min-height: 0; font-size: 1.2rem; }
@@ -248,15 +233,14 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 0 1rem 1rem;
+    padding: 0 var(--bix-gutter, 16px) 1rem;
     width: 100%;
-    max-width: 34rem;
-    margin: 0 auto;
+    max-width: calc(34rem + 2 * var(--bix-gutter, 16px));
     box-sizing: border-box;
   }
   .devices section { margin-bottom: 1.1rem; }
   .devices .bix-label { display: block; margin: 0 0 0.45rem; }
-  .screen-status { flex: none; margin: 0; padding: 0 1rem 1rem; text-align: center; }
+  .screen-status { flex: none; margin: 0; padding: 0 var(--bix-gutter, 16px) max(1rem, env(safe-area-inset-bottom)); }
 
   /* Keyboard: a bubble near the top, clear of the phone's keyboard. Typing
      stays on the phone; Send types it all on the TV, then presses Enter. */
@@ -270,31 +254,21 @@
   .bubble {
     position: absolute;
     top: 4.25rem;
-    left: 1rem;
-    right: 1rem;
+    left: var(--bix-gutter, 16px);
+    right: var(--bix-gutter, 16px);
     max-width: 30rem;
-    margin: 0 auto;
     padding: 0.9rem;
-    border-radius: 12px;
-    border: 1px solid var(--bix-border, #45475a);
-    background: var(--bix-surface, #313244);
-  }
-  .bubble input {
-    width: 100%;
     box-sizing: border-box;
-    min-height: 3rem;
-    padding: 0 0.8rem;
-    border-radius: 8px;
-    border: 1px solid var(--bix-border, #45475a);
-    background: var(--bix-bg, #1e1e2e);
-    color: var(--bix-text, #cdd6f4);
-    /* 16px or more, or iOS zooms the page on focus. */
-    font: 1.1rem var(--bix-sans, "Helvetica Neue", Helvetica, Arial, sans-serif);
+    border-radius: var(--bix-radius, 8px);
+    border: 1px solid var(--bix-border-strong, #45475a);
+    background: var(--bix-bg-sunken, #181825);
   }
-  .bubble input:focus { outline: 2px solid var(--bix-accent, #fab387); outline-offset: 1px; }
+  /* .bix-input: 16px, so iOS doesn't zoom the page on focus. */
+  .bubble .bix-input { box-sizing: border-box; min-height: 3rem; }
+  .bubble .bix-input:focus { outline: 2px solid var(--bix-accent, #fab387); outline-offset: 1px; }
   .bubble .row { margin-top: 0.6rem; }
   .bubble button { min-height: 3rem; }
-  .bubble button:not(.primary) { background: var(--bix-bg, #1e1e2e); }
+  .bubble button:not(.primary) { background: transparent; }
   .bubble button::before { display: none; }
   .bubble p { margin: 0.5rem 0 0; min-height: 1.2em; }
 
@@ -303,16 +277,12 @@
      controls sit together in the middle of the space under the title. */
   @media (min-width: 56.25rem) {
     :root { --btn-h: clamp(3.75rem, 8dvh, 5rem); }
-    main { max-width: 60rem; padding: calc(1.25rem + env(safe-area-inset-top)) 2rem 0; }
-    h1 { margin: 0.75rem 0 1rem; }
     #context { margin-top: auto; }
     main > #status { margin: 0.75rem 0 0.75rem; }
-    .base { margin-bottom: auto; padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
+    .base { margin-bottom: auto; padding-bottom: 1.5rem; }
     .ctx .app { font-size: 1.6rem; }
     .ctx .title { font-size: 1.2rem; }
     .scenes button { min-height: calc(var(--btn-h) + 1rem); font-size: 1.25rem; }
-    .tiles { padding: 0 2rem 1.5rem; }
-    .screen .bar { padding: 1rem 2rem 0.75rem; }
     .tiles .title { font-size: 1.2rem; }
     /* Remote Control: the app's panel on the left, scrolling inside itself;
        the d-pad on the right at full height. */
@@ -320,10 +290,9 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
       gap: 2.5rem;
-      max-width: 90rem;
-      padding: 0.5rem 2rem 1rem;
+      max-width: calc(90rem + 2 * var(--bix-gutter, 16px));
+      padding: 0.5rem var(--bix-gutter, 16px) 1rem;
     }
-    #remote .bar { width: 100%; max-width: 90rem; margin: 0 auto; box-sizing: border-box; }
     .ctx-remote { max-height: none; min-height: 0; padding: 0; }
     .ctx-remote .app { font-size: 1.6rem; margin-bottom: 0.5rem; }
     .ctx-remote .row.controls { --ctl-col: 7.5rem; margin-top: 1rem; }
@@ -332,14 +301,17 @@
     .dpad button { font-size: 1.35rem; }
   }
   @media (min-width: 56.25rem) and (max-height: 50rem) {
-    h1 { font-size: 1.9rem; margin: 0.4rem 0 0.75rem; }
+    .bix-h1 { font-size: 1.9rem; margin: 0 0 0.75rem; }
   }
 </style>
 </head>
-<body>
-<main>
-  <div class="bix-site"><a href="https://bix.computer/">bix.computer</a><span class="sep">/</span>remote</div>
-  <h1 class="bix-title">Remote<i class="bix-dot">.</i></h1>
+<body class="bix-app">
+<div class="bix-page">
+<header class="bix-head">
+  <nav class="bix-site" aria-label="Breadcrumb"><a href="https://bix.computer/">bix.computer</a><span class="sep">/</span><span aria-current="page">remote</span></nav>
+</header>
+<h1 class="bix-title bix-h1">Remote<i class="bix-dot">.</i></h1>
+<main class="bix-main">
 
   <section id="context" class="ctx" aria-label="On the TV" aria-live="polite">
     <span class="bix-label">On the TV</span>
@@ -376,29 +348,30 @@
   </section>
   </div>
 </main>
+</div>
 
 <div id="games" class="screen" role="dialog" aria-modal="true" aria-label="Games" hidden>
-  <div class="bar">
-    <button type="button" class="close" aria-label="Close">&lt;</button>
-    <a class="steam-link" href="https://steam.bix.computer/">Steam Controls</a>
+  <div class="bar bix-sheet-head">
+    <button type="button" class="bix-back close">Back</button>
+    <a class="steam-link bix-button ghost" href="https://steam.bix.computer/">Steam Controls</a>
   </div>
   <div id="games-list" class="tiles"></div>
 </div>
 
 <div id="channels" class="screen" role="dialog" aria-modal="true" aria-label="Channels" hidden>
-  <div class="bar"><button type="button" class="close" aria-label="Close">&lt;</button></div>
+  <div class="bar bix-sheet-head"><button type="button" class="bix-back close">Back</button></div>
   <div id="channels-list" class="tiles logos"></div>
 </div>
 
 <div id="apps" class="screen" role="dialog" aria-modal="true" aria-label="Apps" hidden>
-  <div class="bar"><button type="button" class="close" aria-label="Close">&lt;</button></div>
+  <div class="bar bix-sheet-head"><button type="button" class="bix-back close">Back</button></div>
   <div id="apps-list" class="tiles names"></div>
 </div>
 
 <div id="remote" class="screen" role="dialog" aria-modal="true" aria-label="Remote control" hidden>
-  <div class="bar">
-    <button type="button" class="close" aria-label="Close">&lt;</button>
-    <button type="button" class="bar-link" id="open-keyboard" aria-haspopup="dialog" aria-controls="keyboard">Keyboard</button>
+  <div class="bar bix-sheet-head">
+    <button type="button" class="bix-back close">Back</button>
+    <button type="button" class="bar-link bix-button ghost" id="open-keyboard" aria-haspopup="dialog" aria-controls="keyboard">Keyboard</button>
   </div>
   <div class="remote-body">
   <section class="ctx ctx-remote" aria-label="On the TV" aria-live="polite">
@@ -418,7 +391,7 @@
 </div>
 
 <div id="devices" class="screen" role="dialog" aria-modal="true" aria-label="Devices" hidden>
-  <div class="bar"><button type="button" class="close" aria-label="Close">&lt;</button></div>
+  <div class="bar bix-sheet-head"><button type="button" class="bix-back close">Back</button></div>
   <div class="devices">
     <section aria-label="TV">
       <span class="bix-label">TV (through the Shield)</span>
@@ -447,7 +420,7 @@
 
 <div id="keyboard" class="bubble-back" hidden>
   <form class="bubble" role="dialog" aria-modal="true" aria-label="Type on the TV" autocomplete="off">
-    <input id="kbd-text" type="text" maxlength="200" enterkeyhint="send"
+    <input id="kbd-text" class="bix-input" type="text" maxlength="200" enterkeyhint="send"
            autocapitalize="off" autocorrect="off" spellcheck="false"
            placeholder="Type, then Send" aria-label="Text to type on the TV">
     <div class="row">
@@ -633,7 +606,7 @@
   // Play: a plain tap opens the game list (it sends nothing). Games come most
   // recently played first; holding one launches it on the HTPC and runs the
   // GAME scene, then the list closes.
-  // Full-screen pages (game list, Shield remote): "<" or Escape closes them.
+  // Full-screen pages (game list, Shield remote): Back or Escape closes them.
   let opener = null;
   function openScreen(el, from) {
     opener = from;
